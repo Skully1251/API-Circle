@@ -9,6 +9,7 @@ const MIGRATIONS_DIR = __dirname;
 async function migrate() {
   const client = await pool.connect();
   try {
+    await client.query('CREATE SCHEMA IF NOT EXISTS api_keys');
     await client.query(`
       CREATE TABLE IF NOT EXISTS api_keys.schema_migrations (
         id          SERIAL PRIMARY KEY,
