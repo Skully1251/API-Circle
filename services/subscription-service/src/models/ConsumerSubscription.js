@@ -24,7 +24,9 @@ const ConsumerSubscription = {
 
   async findByConsumer(consumerId) {
     const { rows } = await query(
-      `SELECT cs.*, p.name AS plan_name, p.api_id
+      `SELECT cs.*, p.name AS plan_name, p.slug AS plan_slug, p.price_monthly,
+              p.request_limit_daily, p.request_limit_monthly,
+              p.rate_limit_per_second, p.rate_limit_per_minute, p.features
        FROM subscriptions.consumer_subscriptions cs
        JOIN subscriptions.plans p ON p.id = cs.plan_id
        WHERE cs.consumer_id = $1 AND cs.deleted_at IS NULL
@@ -34,11 +36,37 @@ const ConsumerSubscription = {
     return rows;
   },
 
+  async findByConsumerAndPlan(consumerId, planId) {
+    const { rows } = await query(
+      `SELECT * FROM subscriptions.consumer_subscriptions
+       WHERE consumer_id = $1 AND plan_id = $2 AND deleted_at IS NULL`,
+      [consumerId, planId]
+    );
+    return rows[0] || null;
+  },
+
   async findActiveByConsumerAndApi(consumerId, apiId) {
     const { rows } = await query(
       `SELECT * FROM subscriptions.consumer_subscriptions
        WHERE consumer_id = $1 AND api_id = $2 AND status = 'active' AND deleted_at IS NULL`,
       [consumerId, apiId]
+    );
+    return rows[0] || null;
+  },
+
+  async updatePlan(id, planId, billingCycle) {
+    const sets = ['plan_id = $2', 'updated_at = NOW()'];
+    const values = [id, planId];
+    if (billingCycle) {
+      sets.push('billing_cycle = $3');
+      values.push(billingCycle);
+    }
+    const { rows } = await query(
+      `UPDATE subscriptions.consumer_subscriptions
+       SET ${sets.join(', ')}
+       WHERE id = $1 AND deleted_at IS NULL
+       RETURNING *`,
+      values
     );
     return rows[0] || null;
   },

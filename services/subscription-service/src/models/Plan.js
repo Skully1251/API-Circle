@@ -3,20 +3,20 @@
 const { query } = require('../config/db');
 
 const Plan = {
-  async create({ apiId, name, slug, description, priceMonthly, priceYearly, currency, requestLimitDaily, requestLimitMonthly, rateLimitPerSecond, rateLimitPerMinute, features, sortOrder }) {
+  async create({ apiId, name, slug, description, priceMonthly, priceYearly, currency, requestLimitDaily, requestLimitMonthly, rateLimitPerSecond, rateLimitPerMinute, isFeatured, features, sortOrder }) {
     const { rows } = await query(
       `INSERT INTO subscriptions.plans
          (api_id, name, slug, description, price_monthly, price_yearly, currency,
           request_limit_daily, request_limit_monthly, rate_limit_per_second, rate_limit_per_minute,
-          features, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          is_featured, features, sort_order)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        RETURNING *`,
       [
         apiId, name, slug, description || null,
         priceMonthly || 0, priceYearly || null, currency || 'USD',
-        requestLimitDaily || null, requestLimitMonthly || null,
-        rateLimitPerSecond || null, rateLimitPerMinute || null,
-        JSON.stringify(features || []), sortOrder || 0,
+        requestLimitDaily ?? null, requestLimitMonthly ?? null,
+        rateLimitPerSecond ?? null, rateLimitPerMinute ?? null,
+        Boolean(isFeatured), JSON.stringify(features || []), sortOrder || 0,
       ]
     );
     return rows[0];
