@@ -179,6 +179,7 @@ services:
     environment:
       <<: *service-environment
       PORT: 3007
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
     depends_on: *service-dependencies
     networks: *service-networks
 
