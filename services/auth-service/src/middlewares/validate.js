@@ -3,6 +3,17 @@
 const AppError = require('../utils/AppError');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function validateUuidParam(paramName = 'id') {
+  return (req, _res, next) => {
+    const val = req.params?.[paramName];
+    if (!val || !UUID_REGEX.test(val)) {
+      return next(new AppError(`Invalid UUID parameter: ${paramName}`, 400, 'INVALID_UUID'));
+    }
+    return next();
+  };
+}
 
 function requireFields(fields) {
   return (req, _res, next) => {
@@ -45,4 +56,5 @@ module.exports = {
   requireFields,
   validateEmail,
   validatePassword,
+  validateUuidParam,
 };

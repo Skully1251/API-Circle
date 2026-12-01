@@ -3,6 +3,7 @@ services:
     image: nginx:1.27-alpine
     depends_on:
       - api-gateway
+      - frontend
     ports:
       - "80:80"
     command:
@@ -16,10 +17,35 @@ services:
           listen 80;
           server_name _;
           client_max_body_size 10m;
- 
-          location / {
+
+          location /api/ {
             limit_req zone=api_rate_limit burst=40 nodelay;
             proxy_pass http://api-gateway:3000;
+            proxy_http_version 1.1;
+            proxy_set_header Host $$host;
+            proxy_set_header X-Real-IP $$remote_addr;
+            proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $$scheme;
+          }
+
+          location /api-keys {
+            limit_req zone=api_rate_limit burst=40 nodelay;
+            proxy_pass http://api-gateway:3000;
+            proxy_http_version 1.1;
+            proxy_set_header Host $$host;
+            proxy_set_header X-Real-IP $$remote_addr;
+            proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $$scheme;
+          }
+
+          location = /health {
+            proxy_pass http://api-gateway:3000;
+            proxy_http_version 1.1;
+            proxy_set_header Host $$host;
+          }
+
+          location / {
+            proxy_pass http://frontend:80;
             proxy_http_version 1.1;
             proxy_set_header Host $$host;
             proxy_set_header X-Real-IP $$remote_addr;
@@ -32,6 +58,20 @@ services:
     networks:
       - api-network
 
+  frontend:
+    build:
+      context: ./services/frontend
+      args:
+        VITE_API_BASE_URL: ""
+    ports:
+      - "5173:80"
+    expose:
+      - "80"
+    depends_on:
+      - api-gateway
+    networks:
+      - api-network
+
   api-gateway:
     build: ./services/api-gateway
     ports:
@@ -41,6 +81,10 @@ services:
     environment:
       PORT: 3000
       NODE_ENV: development
+      REDIS_URL: redis://redis:6379
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_CLIENT_ID: api-gateway
+      KAFKA_USAGE_TOPIC: api.usage.events
       AUTH_SERVICE_URL: http://auth-service:3001
       USER_SERVICE_URL: http://user-service:3002
       ADMIN_SERVICE_URL: http://admin-service:3003
@@ -48,9 +92,8 @@ services:
       ANALYTICS_SERVICE_URL: http://analytics-service:3005
       NOTIFICATION_SERVICE_URL: http://notification-service:3006
       SUBSCRIPTION_SERVICE_URL: http://subscription-service:3007
+      API_KEY_SERVICE_URL: http://api-key-service:3008
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
       kafka:
@@ -103,6 +146,7 @@ services:
 
   api-key-service:
     build: ./services/api-key-service
+    restart: on-failure
     ports:
       - "3008:3008"
     expose:
@@ -131,7 +175,22 @@ services:
     environment:
       <<: *service-environment
       PORT: 3003
-    depends_on: *service-dependencies
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      AUTH_SERVICE_URL: http://auth-service:3001
+      USER_SERVICE_URL: http://user-service:3002
+      API_CATALOG_SERVICE_URL: http://api-catalog-service:3004
+      ANALYTICS_SERVICE_URL: http://analytics-service:3005
+      SUBSCRIPTION_SERVICE_URL: http://subscription-service:3007
+      API_KEY_SERVICE_URL: http://api-key-service:3008
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
     networks: *service-networks
 
   api-catalog-service:
@@ -250,10 +309,66 @@ services:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
       timeout: 5s
       retries: 10
+    networks:
+      - api-network
+
+  # ─── Simulated Developer Ecosystem (Isolated from Production) ───
+  mock-provider-service:
+    build: ./services/mock-provider-service
+    profiles: ["simulation"]
+    ports:
+      - "3010:3010"
+    expose:
+      - "3010"
+    environment:
+      PORT: 3010
+      NODE_ENV: development
+      MOCK_PROVIDER_SECRET: mock-provider-secret-key
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3010/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - api-network
+
+  ecosystem-simulator:
+    build: ./services/ecosystem-simulator
+    profiles: ["simulation"]
+    environment:
+      GATEWAY_URL: http://api-gateway:3000
+      MOCK_PROVIDER_URL: http://mock-provider-service:3010
+      MOCK_PROVIDER_SECRET: mock-provider-secret-key
+      SIM_MANIFEST_PATH: /sim/seed-manifest.json
+    volumes:
+      - sim-artifacts:/sim
+    depends_on:
+      mock-provider-service:
+        condition: service_healthy
+      api-gateway:
+        condition: service_started
+    networks:
+      - api-network
+
+  k6:
+    image: grafana/k6:0.55.0
+    profiles: ["simulation"]
+    command: ["run", "/scripts/k6-ecosystem-load.js"]
+    environment:
+      GATEWAY_URL: http://api-gateway:3000
+      SIM_MANIFEST_PATH: /sim/seed-manifest.json
+    volumes:
+      - ./load-tests:/scripts:ro
+      - sim-artifacts:/sim:ro
+    depends_on:
+      mock-provider-service:
+        condition: service_healthy
+      api-gateway:
+        condition: service_started
     networks:
       - api-network
 
@@ -261,6 +376,7 @@ volumes:
   postgres-data:
   redis-data:
   kafka-data:
+  sim-artifacts:
 
 networks:
   api-network:
