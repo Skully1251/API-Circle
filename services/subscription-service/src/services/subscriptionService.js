@@ -4,6 +4,7 @@ const Plan = require('../models/Plan');
 const ConsumerSubscription = require('../models/ConsumerSubscription');
 const UsageQuota = require('../models/UsageQuota');
 const SubscriptionHistory = require('../models/SubscriptionHistory');
+const config = require('../config/env');
 const { redis, KEYS } = require('../config/redis');
 const rabbitmq = require('../utils/rabbitmq');
 const AppError = require('../utils/AppError');
@@ -98,6 +99,32 @@ const subscriptionService = {
     }
 
     const resolvedApiId = plan.api_id;
+
+    if (config.apiCatalogServiceUrl) {
+      let apiDetails = null;
+      try {
+        const res = await fetch(`${config.apiCatalogServiceUrl}/api/v1/apis/${resolvedApiId}`, {
+          signal: AbortSignal.timeout(2500),
+        });
+        if (res.ok) {
+          apiDetails = await res.json();
+        }
+      } catch (err) {
+        logger.warn('Could not verify API owner from catalog service', {
+          apiId: resolvedApiId,
+          errMessage: err.message,
+        });
+      }
+
+      if (apiDetails?.provider_id && apiDetails.provider_id === consumerId) {
+        throw new AppError(
+          'Providers cannot subscribe to their own API',
+          403,
+          'SELF_SUBSCRIPTION_NOT_ALLOWED'
+        );
+      }
+    }
+
     const activeForApi = await ConsumerSubscription.findActiveByConsumerAndApi(
       consumerId,
       resolvedApiId
@@ -293,6 +320,25 @@ const subscriptionService = {
 
     const plan = await Plan.findById(subscription.plan_id);
     await syncSubscriptionToRedis(updated, plan);
+
+    if (config.apiKeyServiceUrl) {
+      try {
+        await fetch(
+          `${config.apiKeyServiceUrl}/api/v1/internal/subscriptions/${id}/revoke`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason: reason || 'subscription_cancelled' }),
+            signal: AbortSignal.timeout(2500),
+          }
+        );
+      } catch (err) {
+        logger.warn('Failed to notify api-key-service on subscription cancellation', {
+          subscriptionId: id,
+          errMessage: err.message,
+        });
+      }
+    }
 
     await rabbitmq.publishNotification({
       type: 'subscription.cancelled',

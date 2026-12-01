@@ -6,6 +6,7 @@ const cors = require('cors');
 const { pool } = require('./config/db');
 const { redis } = require('./config/redis');
 const authRoutes = require('./routes/authRoutes');
+const internalRoutes = require('./routes/internalRoutes');
 const errorHandler = require('./middlewares/errorHandler');
 
 const app = express();
@@ -40,6 +41,7 @@ app.get('/health', async (_req, res) => {
 
 // Auth API routes
 app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/internal', internalRoutes);
 
 // 404 fallback
 app.use((_req, res) => {

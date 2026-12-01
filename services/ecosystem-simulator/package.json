@@ -1,0 +1,15 @@
+{
+  "name": "ecosystem-simulator",
+  "version": "1.0.0",
+  "description": "Simulated Developer & Consumer Ecosystem, Seed Generator, E2E & Failure Test Suite for API Circle",
+  "main": "src/seeds/seedEcosystem.js",
+  "scripts": {
+    "seed": "node src/seeds/seedEcosystem.js",
+    "test": "node --test tests/unit/*.test.js",
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:e2e": "node --test tests/e2e/*.test.js",
+    "test:failure": "node --test tests/failure/*.test.js",
+    "test:all": "node --test tests/unit/*.test.js tests/e2e/*.test.js tests/failure/*.test.js"
+  },
+  "dependencies": {}
+}
