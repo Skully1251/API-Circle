@@ -52,6 +52,7 @@ export default function Navbar() {
                 {/* {user.roles?.[0] && (
                   <span className="role-badge">{user.roles[0]}</span>
                 )} */}
+                {/* d */}
               </Link>
               <button
                 type="button"

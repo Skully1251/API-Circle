@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { config } from '../config/env';
 import {
   Activity,
   ArrowRight,
@@ -97,7 +98,7 @@ export default function LandingPage() {
                     {'\n'}
                     <span className="tok-kw">const</span> res = <span className="tok-kw">await</span>{' '}
                     <span className="tok-fn">fetch</span>(
-                    <span className="tok-str">&apos;http://localhost:3000/sim-finance/v1/convert&apos;</span>, {'{'}
+                    <span className="tok-str">&apos;{config.gatewayPublicUrl}/sim-finance/v1/convert&apos;</span>, {'{'}
                     {'\n'}
                     {'  '}<span className="tok-key">method</span>:{' '}
                     <span className="tok-str">&apos;POST&apos;</span>,
