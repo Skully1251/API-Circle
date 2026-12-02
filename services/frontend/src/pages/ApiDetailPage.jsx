@@ -17,6 +17,7 @@ import { catalogService } from '../services/catalogService';
 import { subscriptionService } from '../services/subscriptionService';
 import { apiKeyService } from '../services/apiKeyService';
 import { useAuth } from '../context/AuthContext';
+import { config } from '../config/env';
 
 function formatJson(val) {
   if (!val) return null;
@@ -339,7 +340,7 @@ export default function ApiDetailPage() {
                   <span>Versions &amp; Gateway Routing ({api.versions?.length || 0})</span>
                 </h2>
                 <p className="studio-section-sub">
-                  Call any endpoint below through <code>http://localhost:3000</code> using header <code>x-api-circle-key</code>.
+                  Call any endpoint below through <code>{config.gatewayPublicUrl}</code> using header <code>x-api-circle-key</code>.
                 </p>
               </div>
             </div>
@@ -528,7 +529,7 @@ export default function ApiDetailPage() {
                   const reqContentType = ep.request_body_schema?.contentType;
                   const reqExample = ep.request_body_schema?.example ?? ep.request_body_schema;
                   const respExample = ep.response_schema?.example ?? ep.response_schema;
-                  const curlSample = `curl -X ${ep.method} "http://localhost:3000/${api.slug}/${defaultVersion}${ep.path}" \\\n  -H "x-api-circle-key: YOUR_API_KEY"${
+                  const curlSample = `curl -X ${ep.method} "${config.gatewayPublicUrl}/${api.slug}/${defaultVersion}${ep.path}" \\\n  -H "x-api-circle-key: YOUR_API_KEY"${
                     reqContentType && reqContentType !== 'none'
                       ? ` \\\n  -H "Content-Type: ${reqContentType}" \\\n  -d '${JSON.stringify(reqExample || {})}'`
                       : ''

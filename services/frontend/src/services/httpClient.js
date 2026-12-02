@@ -95,6 +95,7 @@ export async function apiRequest(path, options = {}) {
 
   const requestHeaders = {
     Accept: 'application/json',
+    ...(config.apiBaseUrl.includes('ngrok') ? { 'ngrok-skip-browser-warning': 'true' } : {}),
     ...headers,
   };
 
