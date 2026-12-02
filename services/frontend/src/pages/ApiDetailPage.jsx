@@ -4,16 +4,39 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Globe,
   KeyRound,
   Layers,
+  Plus,
   Tag,
 } from 'lucide-react';
 import { catalogService } from '../services/catalogService';
 import { subscriptionService } from '../services/subscriptionService';
 import { apiKeyService } from '../services/apiKeyService';
 import { useAuth } from '../context/AuthContext';
+
+function formatJson(val) {
+  if (!val) return null;
+  if (typeof val === 'string') return val;
+  try {
+    return JSON.stringify(val, null, 2);
+  } catch {
+    return String(val);
+  }
+}
+
+function parseOptionalJson(text, label) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    throw new Error(`${label} must be valid JSON.`);
+  }
+}
 
 export default function ApiDetailPage() {
   const { idOrSlug } = useParams();
@@ -24,6 +47,20 @@ export default function ApiDetailPage() {
   const [plans, setPlans] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const [expandedEndpointId, setExpandedEndpointId] = useState(null);
+  const [showAddEndpoint, setShowAddEndpoint] = useState(false);
+
+  // Add-endpoint form state (for API owner)
+  const [newMethod, setNewMethod] = useState('POST');
+  const [newPath, setNewPath] = useState('');
+  const [newSummary, setNewSummary] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+  const [newBodyType, setNewBodyType] = useState('application/json');
+  const [newRequestExample, setNewRequestExample] = useState('{\n  "example": "value"\n}');
+  const [newQueryParams, setNewQueryParams] = useState('');
+  const [newResponseExample, setNewResponseExample] = useState('{\n  "status": "ok"\n}');
+  const [isAddingEndpoint, setIsAddingEndpoint] = useState(false);
 
   const [subscribingPlanId, setSubscribingPlanId] = useState(null);
   const [actionError, setActionError] = useState('');
@@ -38,6 +75,9 @@ export default function ApiDetailPage() {
     try {
       const apiData = await catalogService.getApiDetails(idOrSlug);
       setApi(apiData);
+      if (apiData?.endpoints?.length > 0 && !expandedEndpointId) {
+        setExpandedEndpointId(apiData.endpoints[0].id);
+      }
       if (apiData?.id) {
         const planData = await subscriptionService
           .listApiPlans(apiData.id)
@@ -57,6 +97,10 @@ export default function ApiDetailPage() {
   }, [loadDetails]);
 
   const isOwnApi = Boolean(user?.id && api?.provider_id === user.id);
+  const defaultVersion =
+    api?.versions?.find((v) => v.is_default)?.version ||
+    api?.versions?.[0]?.version ||
+    'v1';
 
   async function handleSubscribe(planId) {
     if (!isAuthenticated) {
@@ -102,6 +146,62 @@ export default function ApiDetailPage() {
     }
   }
 
+  async function handleAddEndpoint(e) {
+    e.preventDefault();
+    setActionError('');
+    if (!newPath.trim()) {
+      setActionError('Endpoint path is required.');
+      return;
+    }
+
+    let reqEx = null;
+    let qParams = null;
+    let respEx = null;
+    try {
+      reqEx =
+        newBodyType !== 'none'
+          ? parseOptionalJson(newRequestExample, 'Request Body Example')
+          : null;
+      qParams = parseOptionalJson(newQueryParams, 'Query Parameters');
+      respEx = parseOptionalJson(newResponseExample, 'Response Example');
+    } catch (parseErr) {
+      setActionError(parseErr.message);
+      return;
+    }
+
+    setIsAddingEndpoint(true);
+    try {
+      const targetVersionId =
+        api?.versions?.find((v) => v.is_default)?.id || api?.versions?.[0]?.id;
+
+      await catalogService.createEndpoint(api.id, {
+        api_version_id: targetVersionId,
+        method: newMethod,
+        path: newPath.trim().startsWith('/') ? newPath.trim() : `/${newPath.trim()}`,
+        summary: newSummary.trim() || undefined,
+        description: newDescription.trim() || undefined,
+        request_body_schema:
+          newBodyType !== 'none'
+            ? { contentType: newBodyType, example: reqEx }
+            : undefined,
+        query_parameters: qParams || undefined,
+        response_schema: respEx
+          ? { status: 200, contentType: 'application/json', example: respEx }
+          : undefined,
+      });
+
+      setNewPath('');
+      setNewSummary('');
+      setNewDescription('');
+      setShowAddEndpoint(false);
+      await loadDetails();
+    } catch (err) {
+      setActionError(err.message || 'Failed to add endpoint.');
+    } finally {
+      setIsAddingEndpoint(false);
+    }
+  }
+
   function handleCopyKey() {
     if (!issuedKey?.apiKey) return;
     navigator.clipboard.writeText(issuedKey.apiKey);
@@ -125,7 +225,7 @@ export default function ApiDetailPage() {
         <div className="container">
           <Link to="/catalog" className="btn btn-ghost" style={{ marginBottom: 20 }}>
             <ArrowLeft size={16} />
-            <span>Back to Catalog</span>
+            <span>Back to Explore</span>
           </Link>
           <div className="alert alert-error">
             <AlertCircle size={18} />
@@ -141,7 +241,7 @@ export default function ApiDetailPage() {
       <div className="container">
         <Link to="/catalog" className="btn btn-ghost" style={{ marginBottom: 20 }}>
           <ArrowLeft size={16} />
-          <span>Back to Catalog</span>
+          <span>Back to Explore</span>
         </Link>
 
         {/* Header */}
@@ -229,13 +329,21 @@ export default function ApiDetailPage() {
           </div>
         )}
 
-        {/* Versions & Endpoints */}
-        <div className="card-grid-2" style={{ marginBottom: 36 }}>
-          <div className="feature-card">
-            <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Layers size={18} />
-              <span>Versions ({api.versions?.length || 0})</span>
-            </h2>
+        {/* Unified Studio Surface: Versions + Interactive Endpoints */}
+        <div className="studio-shell" style={{ marginBottom: 36 }}>
+          <div className="studio-section">
+            <div className="studio-section-head">
+              <div>
+                <h2 className="studio-section-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Layers size={18} />
+                  <span>Versions &amp; Gateway Routing ({api.versions?.length || 0})</span>
+                </h2>
+                <p className="studio-section-sub">
+                  Call any endpoint below through <code>http://localhost:3000</code> using header <code>x-api-circle-key</code>.
+                </p>
+              </div>
+            </div>
+
             {api.versions?.length > 0 ? (
               <div className="detail-list">
                 {api.versions.map((ver) => (
@@ -248,7 +356,7 @@ export default function ApiDetailPage() {
                         </span>
                       )}
                       <div className="category-slug" style={{ marginTop: 4 }}>
-                        Gateway route: /{api.slug}/{ver.version}/*
+                        Gateway Base Path: /{api.slug}/{ver.version}/*
                       </div>
                     </div>
                     <span className="badge badge-neutral">{ver.status}</span>
@@ -260,25 +368,259 @@ export default function ApiDetailPage() {
             )}
           </div>
 
-          <div className="feature-card">
-            <h2 className="card-title">Endpoints ({api.endpoints?.length || 0})</h2>
-            {api.endpoints?.length > 0 ? (
-              <div className="detail-list">
-                {api.endpoints.map((ep) => (
-                  <div key={ep.id} className="detail-list-item">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <span className={`method-badge method-${ep.method}`}>
-                        {ep.method}
-                      </span>
-                      <code>{ep.path}</code>
-                    </div>
-                    {ep.summary && (
-                      <span className="card-text" style={{ fontSize: '0.82rem' }}>
-                        {ep.summary}
-                      </span>
-                    )}
+          <div className="studio-section">
+            <div className="studio-section-head">
+              <div>
+                <h2 className="studio-section-title">
+                  API Endpoints ({api.endpoints?.length || 0})
+                </h2>
+                <p className="studio-section-sub">
+                  Click an endpoint to inspect its description, request body format, and example response.
+                </p>
+              </div>
+
+              {isOwnApi && api.versions?.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowAddEndpoint((v) => !v)}
+                >
+                  <Plus size={15} />
+                  <span>{showAddEndpoint ? 'Close' : 'Add Endpoint'}</span>
+                </button>
+              )}
+            </div>
+
+            {showAddEndpoint && isOwnApi && (
+              <form
+                onSubmit={handleAddEndpoint}
+                className="endpoint-row-body"
+                style={{
+                  border: '1px solid var(--glass-border)',
+                  borderRadius: 'var(--radius-md)',
+                  marginBottom: 20,
+                }}
+              >
+                <div className="card-grid-3">
+                  <div className="form-group">
+                    <label className="form-label">HTTP Method</label>
+                    <select
+                      className="form-input"
+                      value={newMethod}
+                      onChange={(e) => {
+                        const m = e.target.value;
+                        setNewMethod(m);
+                        setNewBodyType(['POST', 'PUT', 'PATCH'].includes(m) ? 'application/json' : 'none');
+                      }}
+                    >
+                      <option value="GET">GET</option>
+                      <option value="POST">POST</option>
+                      <option value="PUT">PUT</option>
+                      <option value="PATCH">PATCH</option>
+                      <option value="DELETE">DELETE</option>
+                    </select>
                   </div>
-                ))}
+                  <div className="form-group">
+                    <label className="form-label">Path *</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="/forecast"
+                      value={newPath}
+                      onChange={(e) => setNewPath(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Summary</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Get 7-day forecast"
+                      value={newSummary}
+                      onChange={(e) => setNewSummary(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="card-grid-2">
+                  <div className="form-group">
+                    <label className="form-label">What does this endpoint do?</label>
+                    <textarea
+                      rows={2}
+                      className="form-input"
+                      placeholder="Explain purpose, parameters, and expected output..."
+                      value={newDescription}
+                      onChange={(e) => setNewDescription(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Request Body Type</label>
+                    <select
+                      className="form-input"
+                      value={newBodyType}
+                      onChange={(e) => setNewBodyType(e.target.value)}
+                    >
+                      <option value="none">None (No Request Body)</option>
+                      <option value="application/json">application/json</option>
+                      <option value="multipart/form-data">multipart/form-data</option>
+                      <option value="application/x-www-form-urlencoded">application/x-www-form-urlencoded</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="card-grid-2">
+                  {newBodyType !== 'none' && (
+                    <div className="form-group">
+                      <label className="form-label">Request Body Example ({newBodyType})</label>
+                      <textarea
+                        rows={3}
+                        className="form-input code-textarea"
+                        value={newRequestExample}
+                        onChange={(e) => setNewRequestExample(e.target.value)}
+                      />
+                    </div>
+                  )}
+                  <div className="form-group">
+                    <label className="form-label">Query Parameters (JSON, optional)</label>
+                    <textarea
+                      rows={3}
+                      className="form-input code-textarea"
+                      placeholder='{"city": "London"}'
+                      value={newQueryParams}
+                      onChange={(e) => setNewQueryParams(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Response Example (JSON)</label>
+                    <textarea
+                      rows={3}
+                      className="form-input code-textarea"
+                      value={newResponseExample}
+                      onChange={(e) => setNewResponseExample(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setShowAddEndpoint(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={isAddingEndpoint}
+                  >
+                    {isAddingEndpoint ? 'Saving...' : 'Save Endpoint'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {api.endpoints?.length > 0 ? (
+              <div className="endpoint-accordion">
+                {api.endpoints.map((ep) => {
+                  const isOpen = expandedEndpointId === ep.id;
+                  const reqContentType = ep.request_body_schema?.contentType;
+                  const reqExample = ep.request_body_schema?.example ?? ep.request_body_schema;
+                  const respExample = ep.response_schema?.example ?? ep.response_schema;
+                  const curlSample = `curl -X ${ep.method} "http://localhost:3000/${api.slug}/${defaultVersion}${ep.path}" \\\n  -H "x-api-circle-key: YOUR_API_KEY"${
+                    reqContentType && reqContentType !== 'none'
+                      ? ` \\\n  -H "Content-Type: ${reqContentType}" \\\n  -d '${JSON.stringify(reqExample || {})}'`
+                      : ''
+                  }`;
+
+                  return (
+                    <div key={ep.id} className="endpoint-row">
+                      <button
+                        type="button"
+                        className="endpoint-row-header"
+                        onClick={() => setExpandedEndpointId(isOpen ? null : ep.id)}
+                      >
+                        <div className="endpoint-row-left">
+                          <span className={`method-badge method-${ep.method}`}>
+                            {ep.method}
+                          </span>
+                          <span className="endpoint-path">{ep.path}</span>
+                          {ep.summary && (
+                            <span className="endpoint-summary-inline">
+                              &mdash; {ep.summary}
+                            </span>
+                          )}
+                        </div>
+                        {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      </button>
+
+                      {isOpen && (
+                        <div className="endpoint-row-body">
+                          <div>
+                            <div className="form-label" style={{ marginBottom: 4 }}>
+                              Description
+                            </div>
+                            <p className="card-text">
+                              {ep.description || ep.summary || 'No detailed description provided for this endpoint.'}
+                            </p>
+                          </div>
+
+                          <div className="spec-meta-row">
+                            <span>Request Body Type:</span>
+                            <span className="badge badge-neutral">
+                              {reqContentType || (['POST', 'PUT', 'PATCH'].includes(ep.method) ? 'application/json' : 'None')}
+                            </span>
+                          </div>
+
+                          <div className="card-grid-2">
+                            {reqExample && (
+                              <div>
+                                <div className="form-label" style={{ marginBottom: 6 }}>
+                                  Request Body Example
+                                </div>
+                                <pre className="code-block-clean">
+                                  <code>{formatJson(reqExample)}</code>
+                                </pre>
+                              </div>
+                            )}
+
+                            {ep.query_parameters && (
+                              <div>
+                                <div className="form-label" style={{ marginBottom: 6 }}>
+                                  Query Parameters
+                                </div>
+                                <pre className="code-block-clean">
+                                  <code>{formatJson(ep.query_parameters)}</code>
+                                </pre>
+                              </div>
+                            )}
+
+                            {respExample && (
+                              <div>
+                                <div className="form-label" style={{ marginBottom: 6 }}>
+                                  Response Example (200 OK)
+                                </div>
+                                <pre className="code-block-clean">
+                                  <code>{formatJson(respExample)}</code>
+                                </pre>
+                              </div>
+                            )}
+                          </div>
+
+                          <div>
+                            <div className="form-label" style={{ marginBottom: 6 }}>
+                              Example Request
+                            </div>
+                            <pre className="code-block-clean">
+                              <code>{curlSample}</code>
+                            </pre>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <p className="card-text">No endpoints documented yet.</p>

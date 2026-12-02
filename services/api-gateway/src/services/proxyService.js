@@ -46,16 +46,32 @@ async function resolveRoute(slug, version) {
   const key = KEYS.route(slug, version);
   try {
     const cached = await redis.get(key);
-    if (!cached) return null;
-    return JSON.parse(cached);
+    if (cached) return JSON.parse(cached);
   } catch (err) {
     logger.error('Failed to resolve route from Redis', {
       slug,
       version,
       errMessage: err.message,
     });
-    return null;
   }
+
+  if (config.nodeEnv !== 'test' && config.services?.catalog) {
+    try {
+      const url = `${config.services.catalog}/api/v1/internal/routes/${encodeURIComponent(slug)}/${encodeURIComponent(version)}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      logger.warn('Fallback route resolution via catalog service failed', {
+        slug,
+        version,
+        errMessage: err.message,
+      });
+    }
+  }
+
+  return null;
 }
 
 /**

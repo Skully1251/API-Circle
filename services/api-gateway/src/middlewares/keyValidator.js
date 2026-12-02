@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const config = require('../config/env');
 const { redis, KEYS } = require('../config/redis');
 const AppError = require('../utils/AppError');
 const logger = require('../utils/logger');
@@ -26,8 +27,27 @@ async function keyValidator(req, _res, next) {
     const keyHash = sha256(req.apiKey);
     req.keyHash = keyHash;
 
-    // Step 6 — cache lookup
-    const cached = await redis.get(KEYS.apiKeyHash(keyHash));
+    // Step 6 — cache lookup (with internal api-key-service fallback on TTL expiry)
+    let cached = await redis.get(KEYS.apiKeyHash(keyHash));
+    if (!cached && config.nodeEnv !== 'test' && config.services?.apiKey) {
+      try {
+        const res = await fetch(`${config.services.apiKey}/api/v1/internal/api-keys/validate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ apiKey: req.apiKey }),
+          signal: AbortSignal.timeout(2500),
+        });
+        if (res.ok) {
+          const validation = await res.json();
+          if (validation?.valid) {
+            cached = await redis.get(KEYS.apiKeyHash(keyHash));
+          }
+        }
+      } catch (fallbackErr) {
+        logger.warn('Fallback API key validation failed', { errMessage: fallbackErr.message });
+      }
+    }
+
     if (!cached) {
       return next(new AppError('Invalid API key', 401, 'API_KEY_INVALID'));
     }
