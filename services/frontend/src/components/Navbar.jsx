@@ -4,10 +4,14 @@ import { useAuth } from '../context/AuthContext';
 
 export default function Navbar() {
   const { user, isAuthenticated, logout } = useAuth();
+  const canCreateApi =
+    isAuthenticated &&
+    (user?.roles?.includes('provider') || user?.roles?.includes('admin'));
 
   return (
     <header className="navbar">
       <div className="container navbar-inner">
+        {/* Leftmost: App Logo + API Circle */}
         <Link to="/" className="brand">
           <span className="brand-mark">
             <Layers size={18} />
@@ -15,53 +19,62 @@ export default function Navbar() {
           <span>API Circle</span>
         </Link>
 
+        {/* Center: About Us, How to Use, Explore, and Create API (providers/admins only) */}
         <nav className="nav-links" aria-label="Primary">
-          <a href="/#features" className="nav-link">
-            Platform
+          <a href="/#about" className="nav-link">
+            About Us
           </a>
-          <a href="/#architecture" className="nav-link">
-            Architecture
+          <a href="/#how-to-use" className="nav-link">
+            How to Use
           </a>
           <Link to="/catalog" className="nav-link">
-            Explore Categories
+            Explore
           </Link>
-          {isAuthenticated && (
-            <Link to="/dashboard" className="nav-link">
-              Dashboard
+          {canCreateApi && (
+            <Link to="/create-api" className="btn-create-nav">
+              <Plus size={15} />
+              <span>Create API</span>
             </Link>
           )}
         </nav>
 
+        {/* Rightmost: User icon + Logout (or Login/Signup when signed out) */}
         <div className="nav-actions">
-          <Link to="/create-api" className="btn btn-secondary">
-            <Plus size={15} />
-            <span>Create API</span>
-          </Link>
-
           {isAuthenticated ? (
             <>
-              <Link to="/dashboard" className="user-pill">
-                <User size={15} />
-                <span>{user.email}</span>
-                {user.roles?.[0] && (
+              <Link
+                to="/dashboard"
+                className="user-icon-btn"
+                title={user.email}
+                aria-label="User Dashboard"
+              >
+                <User size={16} />
+                {/* {user.roles?.[0] && (
                   <span className="role-badge">{user.roles[0]}</span>
-                )}
+                )} */}
               </Link>
               <button
                 type="button"
                 className="btn btn-ghost"
                 onClick={logout}
+                aria-label="Logout"
               >
-                <LogOut size={15} />
+                <LogOut size={16} />
                 <span>Logout</span>
               </button>
             </>
           ) : (
             <>
-              <Link to="/login" className="btn btn-ghost">
-                Log in
+              <Link
+                to="/login"
+                className="user-icon-btn"
+                title="Sign in"
+                aria-label="Sign in"
+              >
+                <User size={16} />
+                <span>Log in</span>
               </Link>
-              <Link to="/signup" className="btn btn-primary">
+              <Link to="/signup" className="btn btn-secondary">
                 Sign up
               </Link>
             </>

@@ -116,19 +116,31 @@ async function simulateDevelopers(client, blueprint) {
       const existingEndpoints = Array.isArray(epRes.data?.items) ? epRes.data.items : [];
 
       for (const epSpec of apiSpec.endpoints) {
-        const exists = existingEndpoints.some(
+        const existingEp = existingEndpoints.find(
           (e) => e.method === epSpec.method && e.path === epSpec.path
         );
-        if (!exists) {
+        const epPayload = {
+          api_version_id: versionObj.id,
+          method: epSpec.method,
+          path: epSpec.path,
+          summary: epSpec.summary,
+          description: epSpec.description,
+          request_body_schema: epSpec.requestBodySchema || undefined,
+          query_parameters: epSpec.queryParameters || undefined,
+          response_schema: epSpec.responseSchema || undefined,
+        };
+
+        if (!existingEp) {
           await client.request(`/api/v1/apis/${api.id}/endpoints`, {
             method: 'POST',
             token: auth.accessToken,
-            body: {
-              version_id: versionObj.id,
-              method: epSpec.method,
-              path: epSpec.path,
-              summary: epSpec.summary,
-            },
+            body: epPayload,
+          });
+        } else {
+          await client.request(`/api/v1/apis/${api.id}/endpoints/${existingEp.id}`, {
+            method: 'PUT',
+            token: auth.accessToken,
+            body: epPayload,
           });
         }
       }
