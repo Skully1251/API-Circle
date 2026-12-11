@@ -17,3 +17,6 @@ Thumbs.db
 
 # Simulation generated artifacts
 services/ecosystem-simulator/seed-manifest.json
+
+hld.html
+lld.html
